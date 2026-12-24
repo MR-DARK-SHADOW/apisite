@@ -1,7 +1,7 @@
 const http = require('http')
 const crypto = require('crypto')
 
-const API_KEY = process.env.API_KEY
+const API_KEY = process.env.API_KEY || 'mykey12345'
 const PORT = process.env.PORT || 8000
 const CDN_API = process.env.CDN_API || 'https://media.savetube.vip/api/random-cdn'
 const SCHEME = process.env.CDN_SCHEME || 'https'
