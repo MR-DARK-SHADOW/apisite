@@ -1,7 +1,7 @@
 const http = require('http')
 const crypto = require('crypto')
 
-const API_KEY = process.env.API_KEY || 'x7Kp29qLm4'
+const API_KEY = process.env.API_KEY
 const PORT = process.env.PORT || 8000
 const CDN_API = process.env.CDN_API || 'https://media.savetube.vip/api/random-cdn'
 const SCHEME = process.env.CDN_SCHEME || 'https'
@@ -32,14 +32,37 @@ function decrypt(text) {
   return JSON.parse(Buffer.concat([decipher.update(raw.subarray(16)), decipher.final()]).toString())
 }
 
+// savetube often fails on one CDN and works on another, so retry with a new one
+async function getInfo(id) {
+  let last
+  for (let i = 0; i < 6; i++) {
+    try {
+      const { cdn } = await call(CDN_API)
+      const info = await call(`${SCHEME}://${cdn}/v2/info`, { url: `https://www.youtube.com/watch?v=${id}` })
+      if (info.status && info.data) return { cdn, video: decrypt(info.data) }
+      last = info.message
+    } catch (e) {
+      last = e.message
+    }
+    await new Promise(r => setTimeout(r, 500))
+  }
+  throw new Error(`info step: ${last}`)
+}
+
 async function savetube(id, type, quality) {
-  const { cdn } = await call(CDN_API)
-  const info = await call(`${SCHEME}://${cdn}/v2/info`, { url: `https://www.youtube.com/watch?v=${id}` })
-  if (!info.status) throw new Error(info.message || 'Video info failed')
-  const video = decrypt(info.data)
-  const res = await call(`${SCHEME}://${cdn}/download`, { id, key: video.key, downloadType: type, quality })
-  const link = res.data?.downloadUrl
-  if (!link) throw new Error(res.message || 'No download link')
+  const { cdn, video } = await getInfo(id)
+  let link, last
+  for (let i = 0; i < 4 && !link; i++) {
+    try {
+      const res = await call(`${SCHEME}://${cdn}/download`, { downloadType: type, quality: Number(quality), key: video.key })
+      link = res.data?.downloadUrl
+      last = res.message
+    } catch (e) {
+      last = e.message
+    }
+    if (!link) await new Promise(r => setTimeout(r, 800))
+  }
+  if (!link) throw new Error(`download step: ${last}`)
   return {
     title: video.title,
     duration: video.duration,
@@ -67,6 +90,6 @@ http.createServer(async (req, res) => {
     json(res, 200, { status: true, data: await savetube(id, type, quality) })
   } catch (e) {
     console.error(e.message)
-   json(res, 200, { status: false, error: e.message })
+    json(res, 200, { status: false, error: e.message })
   }
 }).listen(PORT, () => console.log(`API running on ${PORT}`))
