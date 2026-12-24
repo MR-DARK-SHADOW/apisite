@@ -67,6 +67,6 @@ http.createServer(async (req, res) => {
     json(res, 200, { status: true, data: await savetube(id, type, quality) })
   } catch (e) {
     console.error(e.message)
-    json(res, 502, { status: false, error: e.message })
+   json(res, 200, { status: false, error: e.message })
   }
 }).listen(PORT, () => console.log(`API running on ${PORT}`))
